@@ -1,0 +1,76 @@
+{% extends "templates/web.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block page_content %}
+<div class="helcim-checkout" style="max-width: 32rem; margin: 3rem auto;">
+	<h1 class="h3">{{ title }}</h1>
+	<p class="text-muted">{{ _("For") }} {{ reference }}{% if payer_name %} &middot; {{ payer_name }}{% endif %}</p>
+	<p class="h2" style="margin: 1.5rem 0;">{{ amount }}</p>
+
+	{% if already_paid %}
+	<div class="alert alert-success">{{ _("This request has been paid. Thank you.") }}</div>
+	{% elif not payable %}
+	<div class="alert alert-warning">{{ _("This request cannot be paid online. Please contact {0}.").format(company) }}</div>
+	{% else %}
+	<button class="btn btn-primary btn-lg" id="helcim-pay" type="button">{{ _("Pay {0}").format(amount) }}</button>
+	<p class="small text-muted" style="margin-top: 1rem;">{{ _("Card and bank details are entered on Helcim's secure payment page and never reach this site.") }}</p>
+	<div class="alert alert-danger" id="helcim-error" hidden></div>
+	{% endif %}
+</div>
+{% endblock %}
+
+{% block script %}
+{% if payable and not already_paid %}
+<script src="https://secure.helcim.app/helcim-pay/services/start.js"></script>
+<script>
+(() => {
+	const paymentRequest = {{ payment_request | tojson }};
+	const button = document.getElementById("helcim-pay");
+	const error = document.getElementById("helcim-error");
+	let checkoutToken = null;
+
+	const fail = (message) => {
+		error.textContent = message || {{ _("The payment did not go through. Please try again.") | tojson }};
+		error.hidden = false;
+		button.disabled = false;
+	};
+
+	window.addEventListener("message", (event) => {
+		if (!checkoutToken || !event.data || event.data.eventName !== "helcim-pay-js-" + checkoutToken) return;
+		if (event.data.eventStatus === "ABORTED") {
+			removeHelcimPayIframe();
+			return fail();
+		}
+		if (event.data.eventStatus !== "SUCCESS") return;
+		removeHelcimPayIframe();
+		frappe.call({
+			method: "helcim_payments.api.confirm",
+			args: {
+				checkout_token: checkoutToken,
+				event_message: typeof event.data.eventMessage === "string"
+					? event.data.eventMessage : JSON.stringify(event.data.eventMessage),
+			},
+			freeze: true,
+			callback: (r) => { window.location.href = r.message.redirect_to; },
+			error: () => fail(),
+		});
+	});
+
+	button.addEventListener("click", () => {
+		button.disabled = true;
+		error.hidden = true;
+		frappe.call({
+			method: "helcim_payments.api.initialize",
+			args: { payment_request: paymentRequest },
+			callback: (r) => {
+				checkoutToken = r.message.checkout_token;
+				appendHelcimPayIframe(checkoutToken);
+			},
+			error: () => fail(),
+		});
+	});
+})();
+</script>
+{% endif %}
+{% endblock %}
