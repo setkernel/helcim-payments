@@ -1,0 +1,125 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:gateway_name",
+ "creation": "2026-12-06 11:00:00.000000",
+ "doctype": "DocType",
+ "documentation": "https://github.com/setkernel/helcim-payments#readme",
+ "engine": "InnoDB",
+ "field_order": [
+  "gateway_name",
+  "api_token",
+  "column_break_main",
+  "webhook_verifier_token",
+  "webhook_url",
+  "section_break_checkout",
+  "enable_google_pay",
+  "brand_color",
+  "column_break_checkout",
+  "checkout_logo",
+  "section_break_help",
+  "setup_help"
+ ],
+ "fields": [
+  {
+   "fieldname": "gateway_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Account Name",
+   "reqd": 1,
+   "unique": 1,
+   "description": "Registers the Payment Gateway \"Helcim-<Account Name>\". It cannot contain the word \"Helcim\": it appears in the webhook URL, and Helcim refuses webhook URLs containing that word."
+  },
+  {
+   "fieldname": "api_token",
+   "fieldtype": "Password",
+   "label": "API Token",
+   "reqd": 1,
+   "description": "Helcim > All Tools > Integrations > API Access Configurations. Transaction Processing: Admin to refund from ERPNext (otherwise Positive Transaction); General: Read; Settings: Read & Write only to upload a logo."
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "webhook_verifier_token",
+   "fieldtype": "Password",
+   "label": "Webhook Verifier Token",
+   "description": "From Helcim > All Tools > Integrations > Webhooks. Webhooks confirm payments whose browser tab closed before confirmation."
+  },
+  {
+   "fieldname": "webhook_url",
+   "fieldtype": "Data",
+   "is_virtual": 1,
+   "label": "Webhook Deliver URL",
+   "read_only": 1,
+   "description": "Paste into Helcim's webhook settings and select the Card Transaction event."
+  },
+  {
+   "fieldname": "section_break_checkout",
+   "fieldtype": "Section Break",
+   "label": "Payment Window"
+  },
+  {
+   "fieldname": "enable_google_pay",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Offer Google Pay",
+   "description": "When unticked, your Helcim account's Google Pay setting applies."
+  },
+  {
+   "fieldname": "brand_color",
+   "fieldtype": "Data",
+   "label": "Brand Colour",
+   "description": "Hex code for Helcim's payment window, such as 0B5FFF."
+  },
+  {
+   "fieldname": "column_break_checkout",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "checkout_logo",
+   "fieldtype": "Attach Image",
+   "label": "Payment Window Logo",
+   "description": "PNG or JPG under 2 MB. Saving sends it to Helcim; it applies to every checkout on this Helcim account."
+  },
+  {
+   "fieldname": "section_break_help",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "setup_help",
+   "fieldtype": "HTML",
+   "options": "<p>Add this site's domain to the API Access Configuration's allowed checkout URLs. Then add a Payment Gateway Account for <b>Helcim-&lt;Account Name&gt;</b> and use it on Payment Requests. Helcim accepts CAD and USD. This version takes card payments.</p>"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-06 19:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Helcim Payments",
+ "name": "Helcim Settings",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Accounts Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}
