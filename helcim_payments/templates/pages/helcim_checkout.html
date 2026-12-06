@@ -38,9 +38,19 @@
 
 	window.addEventListener("message", (event) => {
 		if (!checkoutToken || !event.data || event.data.eventName !== "helcim-pay-js-" + checkoutToken) return;
+		if (event.data.eventStatus === "HIDE") {
+			// Closed before paying (or after the confirmation screen): let the customer start again.
+			removeHelcimPayIframe();
+			button.disabled = false;
+			return;
+		}
 		if (event.data.eventStatus === "ABORTED") {
 			removeHelcimPayIframe();
-			return fail();
+			// Helcim declines the same card, name and amount twice within five minutes as a suspected duplicate.
+			const detail = JSON.stringify(event.data.eventMessage || "");
+			return fail(/duplicate/i.test(detail)
+				? {{ _("Helcim declined this as a possible duplicate of a payment made in the last five minutes. If you have not been charged, please wait five minutes and try again.") | tojson }}
+				: null);
 		}
 		if (event.data.eventStatus !== "SUCCESS") return;
 		removeHelcimPayIframe();

@@ -1,6 +1,7 @@
 # Copyright (c) 2026, SetKernel Digital Inc. and contributors
 # License: MIT. See LICENSE
 
+import re
 from urllib.parse import urlencode
 
 import frappe
@@ -12,6 +13,8 @@ from payments.utils import create_payment_gateway
 from helcim_payments.helcim_client import HelcimClient, HelcimError
 
 GATEWAY_PREFIX = "Helcim-"
+LOGO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+LOGO_MAX_BYTES = 2 * 1024 * 1024
 
 
 class HelcimSettings(Document):
@@ -30,6 +33,23 @@ class HelcimSettings(Document):
 			)
 		if not self.flags.ignore_mandatory and self.has_value_changed("api_token"):
 			self.validate_credentials()
+		if self.brand_color:
+			self.brand_color = self.brand_color.strip().lstrip("#").upper()
+			if not re.fullmatch(r"[0-9A-F]{3}|[0-9A-F]{6}", self.brand_color):
+				frappe.throw(_("Brand Colour must be a 3 or 6 digit hex code, such as 0B5FFF."))
+		if self.checkout_logo and self.has_value_changed("checkout_logo"):
+			self.upload_logo()
+
+	def upload_logo(self):
+		file = frappe.get_doc("File", {"file_url": self.checkout_logo})
+		ext = "." + (file.file_name or "").rsplit(".", 1)[-1].lower()
+		content = file.get_content()
+		if ext not in LOGO_TYPES or len(content) >= LOGO_MAX_BYTES:
+			frappe.throw(_("Helcim takes a PNG or JPG logo under 2 MB."))
+		try:
+			self.client().upload_logo(file.file_name, content, LOGO_TYPES[ext])
+		except (HelcimError, OSError) as e:
+			frappe.throw(_("Helcim did not accept the logo: {0}").format(str(e)))
 
 	def on_update(self):
 		create_payment_gateway(

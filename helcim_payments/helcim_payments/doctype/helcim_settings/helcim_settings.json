@@ -12,6 +12,11 @@
   "column_break_main",
   "webhook_verifier_token",
   "webhook_url",
+  "section_break_checkout",
+  "enable_google_pay",
+  "brand_color",
+  "column_break_checkout",
+  "checkout_logo",
   "section_break_help",
   "setup_help"
  ],
@@ -51,6 +56,34 @@
    "description": "Paste into Helcim's webhook settings and select the Card Transaction event."
   },
   {
+   "fieldname": "section_break_checkout",
+   "fieldtype": "Section Break",
+   "label": "Payment Window"
+  },
+  {
+   "fieldname": "enable_google_pay",
+   "fieldtype": "Check",
+   "default": "0",
+   "label": "Offer Google Pay",
+   "description": "When unticked, your Helcim account's Google Pay setting applies."
+  },
+  {
+   "fieldname": "brand_color",
+   "fieldtype": "Data",
+   "label": "Brand Colour",
+   "description": "Hex code for Helcim's payment window, such as 0B5FFF."
+  },
+  {
+   "fieldname": "column_break_checkout",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "checkout_logo",
+   "fieldtype": "Attach Image",
+   "label": "Payment Window Logo",
+   "description": "PNG or JPG under 2 MB. Saving sends it to Helcim; it applies to every checkout on this Helcim account."
+  },
+  {
    "fieldname": "section_break_help",
    "fieldtype": "Section Break"
   },
@@ -62,7 +95,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 12:00:00.000000",
+ "modified": "2026-12-06 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Helcim Payments",
  "name": "Helcim Settings",

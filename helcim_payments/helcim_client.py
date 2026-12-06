@@ -11,7 +11,9 @@ RATE_LIMIT_RETRY_SECONDS = 2
 
 
 class HelcimError(Exception):
-	pass
+	def __init__(self, message: str, status_code: int | None = None):
+		super().__init__(message)
+		self.status_code = status_code
 
 
 class HelcimClient:
@@ -25,8 +27,8 @@ class HelcimClient:
 		)
 
 	def _request(self, method: str, path: str, **kwargs):
-		# Every call here is a lookup or a checkout set-up, none moves money, so one retry after a 429 is safe.
-		# Payment API calls (refund, reverse) would need an idempotency-key header before they could be retried.
+		# A 429 means Helcim processed nothing, so one retry is safe: lookups and checkout set-ups change no money,
+		# and refund and reverse carry an idempotency key, so Helcim returns the first result for a repeat.
 		url = f"{self.base_url}/{path.lstrip('/')}"
 		resp = self.session.request(method, url, timeout=TIMEOUT, **kwargs)
 		if resp.status_code == 429:
@@ -39,7 +41,8 @@ class HelcimClient:
 		if not resp.ok:
 			errors = body.get("errors") if isinstance(body, dict) else None
 			raise HelcimError(
-				f"Helcim {method} {path} returned {resp.status_code}: {errors or resp.text[:200]}"
+				f"Helcim {method} {path} returned {resp.status_code}: {errors or resp.text[:200]}",
+				resp.status_code,
 			)
 		return body
 
@@ -63,6 +66,45 @@ class HelcimClient:
 	def invoice_exists(self, invoice_number: str) -> bool:
 		"""Whether Helcim already has an invoice with this number (exact, case-insensitive match)."""
 		return bool(_as_list(self._request("GET", "invoices", params={"invoiceNumber": invoice_number})))
+
+	def customer_exists(self, customer_code: str) -> bool:
+		return bool(_as_list(self._request("GET", "customers", params={"customerCode": customer_code})))
+
+	def get_card_batch(self, batch_id: int | str) -> dict:
+		return self._request("GET", f"card-batches/{int(batch_id)}")
+
+	def reverse(self, transaction_id: int | str, ip_address: str, idempotency_key: str) -> dict:
+		"""Cancel a whole transaction while its card batch is still open (POST payment/reverse)."""
+		return self._request(
+			"POST",
+			"payment/reverse",
+			json={"cardTransactionId": int(transaction_id), "ipAddress": ip_address, "ecommerce": True},
+			headers={"idempotency-key": idempotency_key},
+		)
+
+	def refund(self, transaction_id: int | str, amount: float, ip_address: str, idempotency_key: str) -> dict:
+		"""Refund all or part of a transaction in a closed card batch (POST payment/refund)."""
+		return self._request(
+			"POST",
+			"payment/refund",
+			json={
+				"originalTransactionId": int(transaction_id),
+				"amount": amount,
+				"ipAddress": ip_address,
+				"ecommerce": True,
+			},
+			headers={"idempotency-key": idempotency_key},
+		)
+
+	def upload_logo(self, filename: str, content: bytes, mimetype: str) -> dict:
+		"""Logo shown in Helcim's payment window (POST branding/logo, multipart, JPG or PNG under 2 MB)."""
+		# content-type None drops the session's JSON header so requests can set the multipart boundary.
+		return self._request(
+			"POST",
+			"branding/logo",
+			files={"logo": (filename, content, mimetype)},
+			headers={"content-type": None},
+		)
 
 
 def _as_list(body) -> list[dict]:

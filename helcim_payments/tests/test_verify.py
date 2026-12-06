@@ -9,7 +9,9 @@ import json
 import unittest
 
 from helcim_payments.verify import (
+	itemized_lines,
 	paying_transaction,
+	refund_action,
 	response_hash,
 	split_event_message,
 	transaction_problem,
@@ -119,6 +121,39 @@ class TestTransactionMatch(unittest.TestCase):
 			paying_transaction([declined, approved], "ACC-PRQ-2026-00001", 4674, "CAD"), approved
 		)
 		self.assertIsNone(paying_transaction([declined], "ACC-PRQ-2026-00001", 4674, "CAD"))
+
+
+class TestRefundAction(unittest.TestCase):
+	def test_same_day_full_refund_reverses(self):
+		self.assertEqual(refund_action(113.00, 113.00, 0, batch_closed=False), ("reverse", None))
+
+	def test_same_day_partial_waits_for_settlement(self):
+		action, why = refund_action(50.00, 113.00, 0, batch_closed=False)
+		self.assertIsNone(action)
+		self.assertIn("settles", why)
+
+	def test_settled_refunds_up_to_what_is_left(self):
+		self.assertEqual(refund_action(63.00, 113.00, 50.00, batch_closed=True), ("refund", None))
+		self.assertIsNone(refund_action(63.01, 113.00, 50.00, batch_closed=True)[0])
+		self.assertIsNone(refund_action(0, 113.00, 0, batch_closed=True)[0])
+
+
+ITEMS = [
+	{"sku": "DEV-HR", "description": "Development", "qty": 10, "rate": 150.00, "amount": 1500.00},
+	{"sku": "HOST", "description": "Hosting", "qty": 3, "rate": 33.333333, "amount": 100.00},
+]
+
+
+class TestItemizedLines(unittest.TestCase):
+	def test_lines_plus_tax_must_equal_amount(self):
+		lines = itemized_lines(ITEMS, 208.00, 1808.00)
+		self.assertEqual([line["total"] for line in lines], [1500.00, 100.00])
+		self.assertEqual((lines[0]["quantity"], lines[0]["price"]), (10.0, 1500.00 / 10))
+		self.assertIsNone(itemized_lines(ITEMS, 208.00, 1808.01))
+
+	def test_rate_that_misses_the_total_becomes_one_unit(self):
+		hosting = itemized_lines(ITEMS, 208.00, 1808.00)[1]
+		self.assertEqual((hosting["quantity"], hosting["price"], hosting["total"]), (1.0, 100.00, 100.00))
 
 
 if __name__ == "__main__":

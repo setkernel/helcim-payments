@@ -12,3 +12,8 @@ required_apps = ["frappe/erpnext", "frappe/payments"]
 
 # Webhook receiver on /payment-events: Helcim refuses webhook URLs containing "Helcim".
 page_renderer = ["helcim_payments.webhook.WebhookRenderer"]
+
+# "Refund to card via Helcim" on submitted Credit Notes.
+doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}
+
+scheduler_events = {"hourly": ["helcim_payments.tasks.reconcile_checkouts"]}

@@ -1,9 +1,13 @@
-"""Checks on what Helcim sends back. No Frappe imports, so these run and test anywhere.
+"""Money rules: checks on what Helcim sends back and what the app asks it for. No Frappe imports, so these run
+and test anywhere.
 
 - HelcimPay.js result: SHA-256 hex of the compact JSON of the response ``data`` plus the checkout's
   ``secretToken`` must equal the ``hash`` Helcim returns (devdocs.helcim.com/docs/validate-helcimpayjs).
 - Webhooks: ``webhook-signature`` is ``v1,<base64 HMAC-SHA256>`` over ``{webhook-id}.{webhook-timestamp}.{body}``,
   keyed with the base64-decoded verifier token (devdocs.helcim.com/docs/webhooks).
+- Refunds: a reverse cancels a whole transaction while its card batch is open; a refund, full or partial, needs the
+  batch closed (devdocs.helcim.com/docs/available-payment-types-and-methods-through-helcimpayjs).
+- Invoice lines sent to Helcim must add up to the amount charged.
 - A transaction only pays a Payment Request when Helcim's own record is an approved purchase for that request,
   amount and currency.
 """
@@ -111,3 +115,50 @@ def paying_transaction(txns: list[dict], invoice_number: str, amount, currency: 
 		if transaction_problem(txn, invoice_number, amount, currency) is None:
 			return txn
 	return None
+
+
+CENT = Decimal("0.01")
+
+
+def _money(value) -> Decimal:
+	return Decimal(str(value or 0)).quantize(CENT)
+
+
+def refund_action(
+	amount, transaction_amount, already_refunded, batch_closed: bool
+) -> tuple[str | None, str | None]:
+	"""("reverse" or "refund", None) for a refund Helcim allows, or (None, why not)."""
+	amount, paid, refunded = _money(amount), _money(transaction_amount), _money(already_refunded)
+	if amount <= 0:
+		return None, "nothing to refund"
+	if amount > paid - refunded:
+		return None, f"{amount} is more than the {paid - refunded} left to refund on this card payment"
+	if batch_closed:
+		return "refund", None
+	if refunded == 0 and amount == paid:
+		return "reverse", None
+	return None, "a partial refund is possible once Helcim settles the day's card batch"
+
+
+def itemized_lines(items: list[dict], tax, amount) -> list[dict] | None:
+	"""Helcim line items for ``items`` (sku, description, qty, rate, amount), or None unless lines plus tax come
+	to ``amount`` to the cent. A line whose rate times quantity misses its total is sent as one unit."""
+	lines = []
+	for item in items:
+		total = _money(item.get("amount"))
+		quantity = Decimal(str(item.get("qty") or 0))
+		price = _money(item.get("rate"))
+		if quantity <= 0 or (price * quantity).quantize(CENT) != total:
+			quantity, price = Decimal(1), total
+		line = {
+			"description": str(item.get("description") or item.get("sku") or "Item")[:140],
+			"quantity": float(quantity),
+			"price": float(price),
+			"total": float(total),
+		}
+		if item.get("sku"):
+			line["sku"] = str(item["sku"])[:140]
+		lines.append(line)
+	if not lines or sum(_money(line["total"]) for line in lines) + _money(tax) != _money(amount):
+		return None
+	return lines

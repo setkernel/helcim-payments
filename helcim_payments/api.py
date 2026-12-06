@@ -15,6 +15,7 @@ from frappe.utils import flt
 from helcim_payments.helcim_client import HelcimError
 from helcim_payments.helcim_payments.doctype.helcim_settings.helcim_settings import get_settings_for_gateway
 from helcim_payments.verify import (
+	itemized_lines,
 	paying_transaction,
 	split_event_message,
 	transaction_problem,
@@ -22,7 +23,9 @@ from helcim_payments.verify import (
 )
 
 CHECKOUT_TTL_SECONDS = 3600
-PAYABLE_STATUSES = ("Initiated", "Requested")  # partial payments are not supported yet
+PAYABLE_STATUSES = ("Initiated", "Requested")
+# Integration Request descriptions: one per checkout opened, one per payment recorded.
+CHECKOUT, PAYMENT = "Checkout", "Payment"
 
 
 def _cache_key(checkout_token: str) -> str:
@@ -41,24 +44,117 @@ def amount_due(pr) -> float:
 	return flt(pr.grand_total, 2)
 
 
-def invoice_fields(client, pr, amount: float) -> dict:
-	"""Tie the checkout to a Helcim invoice numbered after the Payment Request.
+def _lookup(call, default, what: str):
+	"""Run an optional Helcim lookup. A token without General read access gets 401 or 403: carry on without it."""
+	try:
+		return call()
+	except HelcimError as e:
+		if e.status_code not in (401, 403):
+			raise
+		frappe.log_error(title=f"Helcim token cannot read {what}", message=str(e))
+		return default
 
-	Helcim's top-level ``invoiceNumber`` only links an invoice that already exists in Helcim; ``invoiceRequest``
-	creates one on a successful payment, and its line items must add up to the amount
-	(devdocs.helcim.com/docs/managing-customers-and-invoices-through-helcimpayjs).
+
+def _reference_invoice(pr, amount: float):
+	"""The Sales Invoice this request pays in full, or None (partial requests, orders, other currencies)."""
+	if pr.reference_doctype != "Sales Invoice" or not pr.reference_name:
+		return None
+	invoice = frappe.get_doc("Sales Invoice", pr.reference_name)
+	total = (
+		invoice.grand_total
+		if invoice.disable_rounded_total
+		else (invoice.rounded_total or invoice.grand_total)
+	)
+	if invoice.currency != pr.currency or flt(total, 2) != amount:
+		return None
+	return invoice
+
+
+def checkout_attempts(client, pr, amount: float) -> list[dict]:
+	"""Invoice, customer and tax fields for the checkout, richest first.
+
+	Helcim's top-level ``invoiceNumber`` and ``customerCode`` only link records that already exist in Helcim;
+	``invoiceRequest`` and ``customerRequest`` create them on a successful payment, and invoice lines must add up to
+	the amount (devdocs.helcim.com/docs/managing-customers-and-invoices-through-helcimpayjs). The tax amount,
+	customer code and line items qualify business cards for lower fees (devdocs.helcim.com/docs/level-2-and-3-
+	optimized-payments). If Helcim refuses the extra detail, the next, plainer attempt is used.
 	"""
-	if client.invoice_exists(pr.name):
-		return {"invoiceNumber": pr.name}
-	description = f"Payment Request {pr.name}"
-	if pr.reference_doctype and pr.reference_name:
-		description = f"{pr.reference_doctype} {pr.reference_name}"
-	return {
-		"invoiceRequest": {
-			"invoiceNumber": pr.name,
-			"lineItems": [{"description": description, "quantity": 1, "price": amount, "total": amount}],
-		}
+	invoice = _reference_invoice(pr, amount)
+	richer = {}
+	if invoice:
+		richer["taxAmount"] = flt(invoice.total_taxes_and_charges, 2)
+	if pr.party_type == "Customer" and pr.party:
+		if _lookup(lambda: client.customer_exists(pr.party), False, "customers"):
+			richer["customerCode"] = pr.party
+		else:
+			name = frappe.db.get_value("Customer", pr.party, ["customer_name", "customer_type"], as_dict=True)
+			customer = {"customerCode": pr.party, "contactName": (name and name.customer_name) or pr.party}
+			if name and name.customer_type == "Company":
+				customer["businessName"] = name.customer_name
+			richer["customerRequest"] = customer
+
+	if _lookup(lambda: client.invoice_exists(pr.name), False, "invoices"):
+		plain = {"invoiceNumber": pr.name}
+		return [{**plain, **richer}, plain] if richer else [plain]
+
+	label = (
+		f"{pr.reference_doctype} {pr.reference_name}" if pr.reference_name else f"Payment Request {pr.name}"
+	)
+	one_line = [{"description": label, "quantity": 1, "price": amount, "total": amount}]
+	attempts = []
+	if invoice:
+		items = [
+			{
+				"sku": row.item_code,
+				"description": row.item_name,
+				"qty": row.qty,
+				"rate": row.net_rate,
+				"amount": row.net_amount,
+			}
+			for row in invoice.items
+		]
+		lines = itemized_lines(items, invoice.total_taxes_and_charges, amount)
+		if lines:
+			tax = {"amount": flt(invoice.total_taxes_and_charges, 2), "details": "Tax"}
+			invoice_request = {"invoiceNumber": pr.name, "lineItems": lines, "tax": tax}
+			attempts.append({"invoiceRequest": invoice_request, **richer})
+	plain = {"invoiceRequest": {"invoiceNumber": pr.name, "lineItems": one_line}}
+	if richer:
+		attempts.append({**plain, **richer})
+	attempts.append(plain)
+	return attempts
+
+
+def checkout_options(settings) -> dict:
+	options = {}
+	if settings.enable_google_pay:
+		options["digitalWallet"] = {"google-pay": 1}
+	if settings.brand_color:
+		options["customStyling"] = {"brandColor": settings.brand_color}
+	return options
+
+
+def start_checkout(client, settings, pr, amount: float) -> dict:
+	base = {
+		"paymentType": "purchase",
+		"amount": amount,
+		"currency": pr.currency,
+		"paymentMethod": "cc",  # bank (ACH) payments settle later and need their own confirmation path
+		# The checkout link is open to anyone holding it: never show the customer's saved cards there.
+		"hideExistingPaymentDetails": 1,
 	}
+	options = checkout_options(settings)
+	plain = checkout_attempts(client, pr, amount)
+	attempts = [{**options, **fields} for fields in plain]
+	if options:
+		attempts.append(plain[-1])  # last resort: the plainest invoice without wallet or styling options
+	for i, fields in enumerate(attempts):
+		try:
+			return client.initialize_checkout(**base, **fields)
+		except HelcimError as e:
+			if e.status_code != 400 or i == len(attempts) - 1:
+				raise
+			frappe.log_error(title="Helcim refused checkout details, retrying with fewer", message=str(e))
 
 
 # Guest checkout: payers have no site account. Only a submitted, unpaid Payment Request can start one.
@@ -71,16 +167,11 @@ def initialize(payment_request: str) -> dict:
 	client = settings.client()
 	try:
 		# A payment Helcim approved but this site never recorded (closed tab, no webhook) must not be charged twice.
-		paid = paying_transaction(client.find_card_transactions(pr.name), pr.name, amount, pr.currency)
+		txns = _lookup(lambda: client.find_card_transactions(pr.name), [], "card transactions")
+		paid = paying_transaction(txns, pr.name, amount, pr.currency)
 		if paid:
 			return complete_payment(pr.name, paid.get("transactionId"))
-		resp = client.initialize_checkout(
-			paymentType="purchase",
-			amount=amount,
-			currency=pr.currency,
-			paymentMethod="cc",  # bank (ACH) payments settle later and need their own confirmation path
-			**invoice_fields(client, pr, amount),
-		)
+		resp = start_checkout(client, settings, pr, amount)
 	except HelcimError:
 		frappe.log_error(title="Helcim checkout could not start")
 		frappe.throw(_("The payment page could not be opened. Please try again later."))
@@ -88,6 +179,15 @@ def initialize(payment_request: str) -> dict:
 		_cache_key(resp["checkoutToken"]),
 		{"secret": resp["secretToken"], "payment_request": pr.name},
 		expires_in_sec=CHECKOUT_TTL_SECONDS,
+	)
+	# Lets the hourly check (tasks.py) find payments Helcim approved that never reached this site.
+	create_request_log(
+		{"payment_request": pr.name, "amount": amount, "currency": pr.currency},
+		service_name="Helcim",
+		status="Queued",
+		request_description=CHECKOUT,
+		reference_doctype="Payment Request",
+		reference_docname=pr.name,
 	)
 	return {"checkout_token": resp["checkoutToken"]}
 
@@ -141,6 +241,8 @@ def complete_payment(payment_request: str, transaction_id) -> dict:
 	log = create_request_log(
 		{"payment_request": pr.name, "transaction_id": str(transaction_id), "status": txn.get("status")},
 		service_name="Helcim",
+		request_description=PAYMENT,
+		request_id=str(transaction_id),
 		reference_doctype="Payment Request",
 		reference_docname=pr.name,
 	)
@@ -151,9 +253,26 @@ def complete_payment(payment_request: str, transaction_id) -> dict:
 		frappe.throw(_("The payment could not be matched to this request."))
 
 	log.db_set("status", "Completed", update_modified=False)
+	close_checkouts(pr.name, "Completed")
 	redirect = pr.run_method("on_payment_authorized", "Completed")
 	# Guest endpoint: the payment must be recorded before the response goes back.
 	frappe.db.commit()  # nosemgrep
 	if redirect:
 		success["redirect_to"] = redirect
 	return success
+
+
+def close_checkouts(payment_request: str, status: str):
+	frappe.db.set_value(
+		"Integration Request",
+		{
+			"integration_request_service": "Helcim",
+			"request_description": CHECKOUT,
+			"reference_doctype": "Payment Request",
+			"reference_docname": payment_request,
+			"status": "Queued",
+		},
+		"status",
+		status,
+		update_modified=False,
+	)
