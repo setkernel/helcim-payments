@@ -113,6 +113,12 @@ def checkout_attempts(client, pr, amount: float) -> list[dict]:
 			}
 			for row in invoice.items
 		]
+		if invoice.rounding_adjustment and not invoice.disable_rounded_total:
+			# ERPNext rounds the total (1,807.99 is billed as 1,808.00); the difference is a line of its own.
+			adjustment = flt(invoice.rounding_adjustment, 2)
+			items.append(
+				{"description": "Rounding adjustment", "qty": 1, "rate": adjustment, "amount": adjustment}
+			)
 		lines = itemized_lines(items, invoice.total_taxes_and_charges, amount)
 		if lines:
 			tax = {"amount": flt(invoice.total_taxes_and_charges, 2), "details": "Tax"}
