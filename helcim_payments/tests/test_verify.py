@@ -86,9 +86,16 @@ class TestTransactionMatch(unittest.TestCase):
 	def test_match(self):
 		self.assertIsNone(transaction_problem(TXN, "ACC-PRQ-2026-00001", 4674.00, "CAD"))
 
+	def test_approval_spelling_also_pays(self):
+		# Helcim's schemas say APPROVED, some of its examples APPROVAL.
+		self.assertIsNone(
+			transaction_problem(dict(TXN, status="APPROVAL"), "ACC-PRQ-2026-00001", 4674.00, "CAD")
+		)
+
 	def test_mismatches(self):
 		for txn in (
 			dict(TXN, status="DECLINED"),
+			dict(TXN, status=None),
 			dict(TXN, invoiceNumber="ACC-PRQ-2026-00002"),
 			dict(TXN, currency="USD"),
 			dict(TXN, amount=4673.99),

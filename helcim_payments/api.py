@@ -4,10 +4,8 @@
 
 The flow never trusts the browser for money: the amount and currency come from the Payment Request, the
 HelcimPay.js result must carry Helcim's hash, and the payment is recorded only after Helcim's own transaction
-record (fetched server-side) matches the request. Webhooks reach the same check for tabs that closed early.
+record (fetched server-side) matches the request. Webhooks (webhook.py) reach the same check for tabs that closed early.
 """
-
-import json
 
 import frappe
 from frappe import _
@@ -20,7 +18,6 @@ from helcim_payments.verify import (
 	split_event_message,
 	transaction_problem,
 	verify_response_hash,
-	verify_webhook,
 )
 
 CHECKOUT_TTL_SECONDS = 3600
@@ -55,7 +52,7 @@ def initialize(payment_request: str) -> dict:
 			amount=amount_due(pr),
 			currency=pr.currency,
 			invoiceNumber=pr.name,
-			paymentMethod=settings.payment_method or "cc",
+			paymentMethod="cc",  # bank (ACH) payments settle later and need their own confirmation path
 		)
 	except HelcimError:
 		frappe.log_error(title="Helcim checkout could not start")
@@ -130,37 +127,3 @@ def complete_payment(payment_request: str, transaction_id) -> dict:
 	if redirect:
 		success["redirect_to"] = redirect
 	return success
-
-
-# Called by Helcim's servers, which sign each delivery; unsigned or stale calls are rejected.
-@frappe.whitelist(allow_guest=True, methods=["POST"])  # nosemgrep
-def webhook(account: str | None = None):
-	headers = frappe.request.headers
-	body = frappe.request.get_data(as_text=True)
-	if not account or not frappe.db.exists("Helcim Settings", account):
-		raise frappe.PermissionError
-	settings = frappe.get_doc("Helcim Settings", account)
-	verifier = settings.get_password("webhook_verifier_token", raise_exception=False)
-	if not verify_webhook(
-		verifier,
-		headers.get("webhook-id"),
-		headers.get("webhook-timestamp"),
-		body,
-		headers.get("webhook-signature") or "",
-	):
-		raise frappe.PermissionError
-
-	event = json.loads(body or "{}")
-	if event.get("type") != "cardTransaction" or not event.get("id"):
-		return {"ignored": True}
-	txn = settings.client().get_card_transaction(event["id"])
-	name = str(txn.get("invoiceNumber") or "")
-	if not name or not frappe.db.exists("Payment Request", name):
-		return {"ignored": True}
-	pr_gateway = frappe.db.get_value("Payment Request", name, "payment_gateway")
-	if pr_gateway != f"Helcim-{account}":
-		return {"ignored": True}
-	if str(txn.get("status", "")).upper() != "APPROVED":
-		return {"ignored": True}
-	complete_payment(name, event["id"])
-	return {"ok": True}

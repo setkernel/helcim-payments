@@ -20,9 +20,14 @@ class HelcimSettings(Document):
 	@property
 	def webhook_url(self):
 		query = urlencode({"account": self.gateway_name}) if self.gateway_name else ""
-		return get_url(f"/api/method/helcim_payments.api.webhook?{query}")
+		return get_url(f"/payment-events?{query}")
 
 	def validate(self):
+		if "helcim" in (self.gateway_name or "").lower():
+			# The name goes into the webhook URL, and Helcim refuses webhook URLs containing "Helcim".
+			frappe.throw(
+				_("Account Name cannot contain the word Helcim: Helcim refuses webhook URLs that do.")
+			)
 		if not self.flags.ignore_mandatory and self.has_value_changed("api_token"):
 			self.validate_credentials()
 

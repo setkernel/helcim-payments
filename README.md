@@ -1,6 +1,6 @@
 # Helcim Payments
 
-Take card and bank payments through [Helcim](https://www.helcim.com) on ERPNext Payment Requests. Customers pay
+Take card payments through [Helcim](https://www.helcim.com) on ERPNext Payment Requests. Customers pay
 on Helcim's secure payment window, and the payment is recorded in ERPNext only after it is verified server-side.
 
 Built by [SetKernel Digital Inc.](https://setkernel.com) for Frappe Framework and ERPNext version 16. MIT licensed.
@@ -11,9 +11,9 @@ Built by [SetKernel Digital Inc.](https://setkernel.com) for Frappe Framework an
    `/helcim_checkout?payment_request=<name>`.
 2. The server starts a HelcimPay.js checkout for the request's **grand total and currency**, taken from the Payment
    Request itself, never from the browser. The API token stays on the server.
-3. The customer pays in Helcim's window. Card and bank details never reach your site.
+3. The customer pays by card in Helcim's window. Card details never reach your site.
 4. The server checks Helcim's hash on the result, then fetches the transaction from Helcim and records the payment
-   only when Helcim says APPROVED for that request, amount and currency. ERPNext then creates the Payment Entry
+   only when Helcim says it was approved for that request, amount and currency. ERPNext then creates the Payment Entry
    (and the invoice, if the request is set to make one).
 5. A signed Helcim webhook covers payments whose browser tab closed before step 4. Every check runs again, and a
    request is never paid twice.
@@ -27,18 +27,31 @@ Each attempt is logged as an Integration Request (service "Helcim").
 2. In Helcim, open **All Tools > Integrations > API Access Configurations** and create a configuration:
    - Transaction Processing: **Positive Transaction**; General and Settings: **No access**.
    - Allowed domains: add your site's domain.
-3. In ERPNext, open **Helcim Settings**, add an account name and paste the API token. Saving checks the token with
+3. In ERPNext, open **Helcim Settings**, add an account name (it cannot contain the word "Helcim", see step 4)
+   and paste the API token. Saving checks the token with
    Helcim and creates the payment gateway **Helcim-&lt;Account Name&gt;**.
 4. Webhook (recommended): in Helcim, open **All Tools > Integrations > Webhooks**, paste the **Webhook Deliver URL**
-   shown in Helcim Settings, select **Card Transaction**, and copy the verifier token into Helcim Settings.
+   shown in Helcim Settings (`https://<site>/payment-events?account=<Account Name>`), select **Card Transaction**,
+   and copy the verifier token into Helcim Settings. Helcim requires HTTPS and refuses any webhook URL containing
+   "Helcim", which is why the path is neutral.
 5. Create a **Payment Gateway Account** for the new gateway (CAD or USD), and use it on Payment Requests.
 
 ## Limits in this version
 
 - Payment Requests only. Partial payments, refunds from ERPNext and saved cards are not supported yet.
 - Currencies: CAD and USD (Helcim's own limit).
-- Bank (ACH/EFT) payments are offered when Payment Methods is `ach` or `cc-ach`. Their confirmation path has not
-  been tested against Helcim yet.
+- Cards only. Bank (ACH/EFT) payments can stay pending for days, are looked up through a different Helcim endpoint
+  and send no webhook, so they need their own confirmation path before they are offered.
+- The checkout passes the Payment Request name as Helcim's `invoiceNumber`, and payments are matched on it. Helcim
+  documents that field as linking an existing Helcim invoice; check how your account treats a new number with a
+  test transaction before going live.
+
+## Testing with Helcim
+
+Ask Helcim support for a developer test account (devdocs.helcim.com/docs/developer-testing), create an API
+configuration there, and use Helcim's published test cards. Helcim does not call `localhost`: serve the site over an
+HTTPS tunnel and add that domain to the configuration. Mind Helcim's limits of 5 concurrent requests, 100 a minute
+and 3,000 an hour.
 
 ## Development
 

@@ -16,6 +16,12 @@ import time
 from decimal import Decimal
 
 WEBHOOK_TOLERANCE_SECONDS = 300
+# Helcim's schemas say APPROVED; some of its examples show APPROVAL. Anything else never pays.
+APPROVED_STATUSES = ("APPROVED", "APPROVAL")
+
+
+def is_approved(txn: dict) -> bool:
+	return str(txn.get("status", "")).upper() in APPROVED_STATUSES
 
 
 def response_hash(data: dict, secret_token: str) -> str:
@@ -81,8 +87,8 @@ def verify_webhook(
 
 def transaction_problem(txn: dict, invoice_number: str, amount, currency: str) -> str | None:
 	"""Why ``txn`` (Helcim's card-transaction record) must not pay this request, or None when it may."""
-	if str(txn.get("status", "")).upper() != "APPROVED":
-		return f"transaction status is {txn.get('status')!r}, not APPROVED"
+	if not is_approved(txn):
+		return f"transaction status is {txn.get('status')!r}, not approved"
 	if str(txn.get("invoiceNumber") or "") != invoice_number:
 		return f"transaction is for {txn.get('invoiceNumber')!r}, not {invoice_number!r}"
 	if str(txn.get("currency") or "").upper() != currency.upper():

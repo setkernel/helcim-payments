@@ -14,7 +14,7 @@
 	<div class="alert alert-warning">{{ _("This request cannot be paid online. Please contact {0}.").format(company) }}</div>
 	{% else %}
 	<button class="btn btn-primary btn-lg" id="helcim-pay" type="button">{{ _("Pay {0}").format(amount) }}</button>
-	<p class="small text-muted" style="margin-top: 1rem;">{{ _("Card and bank details are entered on Helcim's secure payment page and never reach this site.") }}</p>
+	<p class="small text-muted" style="margin-top: 1rem;">{{ _("Card details are entered on Helcim's secure payment page and never reach this site.") }}</p>
 	<div class="alert alert-danger" id="helcim-error" hidden></div>
 	{% endif %}
 </div>

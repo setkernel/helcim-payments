@@ -33,6 +33,22 @@ class TestHelcimSettings(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			self.settings.validate_transaction_currency("EUR")
 
+	def test_webhook_url_is_served_and_avoids_helcim(self):
+		from frappe.website.path_resolver import PathResolver
+
+		from helcim_payments.webhook import WebhookRenderer
+
+		self.assertNotIn("helcim", self.settings.webhook_url.lower())
+		self.assertIn("/payment-events?account=CI", self.settings.webhook_url)
+		_endpoint, renderer = PathResolver("payment-events").resolve()
+		self.assertIsInstance(renderer, WebhookRenderer)
+
+	def test_account_name_with_helcim_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			frappe.get_doc(
+				{"doctype": "Helcim Settings", "gateway_name": "My Helcim", "api_token": "x"}
+			).insert()
+
 	def test_rejected_token_blocks_save(self):
 		from helcim_payments.helcim_client import HelcimError
 
