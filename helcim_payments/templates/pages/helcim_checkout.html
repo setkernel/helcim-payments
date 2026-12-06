@@ -47,6 +47,7 @@
 		frappe.call({
 			method: "helcim_payments.api.confirm",
 			args: {
+				payment_request: paymentRequest,
 				checkout_token: checkoutToken,
 				event_message: typeof event.data.eventMessage === "string"
 					? event.data.eventMessage : JSON.stringify(event.data.eventMessage),
@@ -64,6 +65,8 @@
 			method: "helcim_payments.api.initialize",
 			args: { payment_request: paymentRequest },
 			callback: (r) => {
+				// Helcim already holds an approved payment for this request: it has just been recorded.
+				if (r.message.redirect_to) return (window.location.href = r.message.redirect_to);
 				checkoutToken = r.message.checkout_token;
 				appendHelcimPayIframe(checkoutToken);
 			},

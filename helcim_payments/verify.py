@@ -4,8 +4,8 @@
   ``secretToken`` must equal the ``hash`` Helcim returns (devdocs.helcim.com/docs/validate-helcimpayjs).
 - Webhooks: ``webhook-signature`` is ``v1,<base64 HMAC-SHA256>`` over ``{webhook-id}.{webhook-timestamp}.{body}``,
   keyed with the base64-decoded verifier token (devdocs.helcim.com/docs/webhooks).
-- A transaction only pays a Payment Request when Helcim's own record says APPROVED for that request, amount
-  and currency.
+- A transaction only pays a Payment Request when Helcim's own record is an approved purchase for that request,
+  amount and currency.
 """
 
 import base64
@@ -89,6 +89,9 @@ def transaction_problem(txn: dict, invoice_number: str, amount, currency: str) -
 	"""Why ``txn`` (Helcim's card-transaction record) must not pay this request, or None when it may."""
 	if not is_approved(txn):
 		return f"transaction status is {txn.get('status')!r}, not approved"
+	if str(txn.get("type") or "").lower() != "purchase":
+		# A preauth holds funds without capturing them; a verify is $0.
+		return f"transaction type is {txn.get('type')!r}, not purchase"
 	if str(txn.get("invoiceNumber") or "") != invoice_number:
 		return f"transaction is for {txn.get('invoiceNumber')!r}, not {invoice_number!r}"
 	if str(txn.get("currency") or "").upper() != currency.upper():
@@ -99,4 +102,12 @@ def transaction_problem(txn: dict, invoice_number: str, amount, currency: str) -
 		return f"transaction amount {txn.get('amount')!r} is not a number"
 	if paid != Decimal(str(amount)).quantize(Decimal("0.01")):
 		return f"transaction amount {txn.get('amount')} differs from {amount}"
+	return None
+
+
+def paying_transaction(txns: list[dict], invoice_number: str, amount, currency: str) -> dict | None:
+	"""The first of ``txns`` that would pay this request, if any."""
+	for txn in txns:
+		if transaction_problem(txn, invoice_number, amount, currency) is None:
+			return txn
 	return None

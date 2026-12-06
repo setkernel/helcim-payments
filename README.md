@@ -13,7 +13,7 @@ Built by [SetKernel Digital Inc.](https://setkernel.com) for Frappe Framework an
    Request itself, never from the browser. The API token stays on the server.
 3. The customer pays by card in Helcim's window. Card details never reach your site.
 4. The server checks Helcim's hash on the result, then fetches the transaction from Helcim and records the payment
-   only when Helcim says it was approved for that request, amount and currency. ERPNext then creates the Payment Entry
+   only when Helcim's record is an approved purchase for that request, amount and currency. ERPNext then creates the Payment Entry
    (and the invoice, if the request is set to make one).
 5. A signed Helcim webhook covers payments whose browser tab closed before step 4. Every check runs again, and a
    request is never paid twice.
@@ -42,9 +42,9 @@ Each attempt is logged as an Integration Request (service "Helcim").
 - Currencies: CAD and USD (Helcim's own limit).
 - Cards only. Bank (ACH/EFT) payments can stay pending for days, are looked up through a different Helcim endpoint
   and send no webhook, so they need their own confirmation path before they are offered.
-- The checkout passes the Payment Request name as Helcim's `invoiceNumber`, and payments are matched on it. Helcim
-  documents that field as linking an existing Helcim invoice; check how your account treats a new number with a
-  test transaction before going live.
+- Each payment creates a Helcim invoice numbered after the Payment Request (one line for the full amount), and
+  payments are matched on that number. Before opening a checkout, the app asks Helcim for an approved payment on that
+  number and records it instead of charging again.
 
 ## Testing with Helcim
 

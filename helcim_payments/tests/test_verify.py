@@ -9,6 +9,7 @@ import json
 import unittest
 
 from helcim_payments.verify import (
+	paying_transaction,
 	response_hash,
 	split_event_message,
 	transaction_problem,
@@ -79,7 +80,13 @@ class TestWebhook(unittest.TestCase):
 		self.assertFalse(verify_webhook(KEY, "msg_1", "not-a-time", BODY, sig, now=1700000000))
 
 
-TXN = {"status": "APPROVED", "invoiceNumber": "ACC-PRQ-2026-00001", "currency": "CAD", "amount": 4674.0}
+TXN = {
+	"status": "APPROVED",
+	"type": "purchase",
+	"invoiceNumber": "ACC-PRQ-2026-00001",
+	"currency": "CAD",
+	"amount": 4674.0,
+}
 
 
 class TestTransactionMatch(unittest.TestCase):
@@ -96,12 +103,22 @@ class TestTransactionMatch(unittest.TestCase):
 		for txn in (
 			dict(TXN, status="DECLINED"),
 			dict(TXN, status=None),
+			dict(TXN, type="preauth"),
+			dict(TXN, type="verify"),
 			dict(TXN, invoiceNumber="ACC-PRQ-2026-00002"),
 			dict(TXN, currency="USD"),
 			dict(TXN, amount=4673.99),
 			dict(TXN, amount=None),
 		):
 			self.assertIsNotNone(transaction_problem(txn, "ACC-PRQ-2026-00001", 4674.00, "CAD"), txn)
+
+	def test_paying_transaction_skips_declines(self):
+		declined = dict(TXN, status="DECLINED", transactionId=1)
+		approved = dict(TXN, transactionId=2)
+		self.assertEqual(
+			paying_transaction([declined, approved], "ACC-PRQ-2026-00001", 4674, "CAD"), approved
+		)
+		self.assertIsNone(paying_transaction([declined], "ACC-PRQ-2026-00001", 4674, "CAD"))
 
 
 if __name__ == "__main__":

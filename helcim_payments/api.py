@@ -15,6 +15,7 @@ from frappe.utils import flt
 from helcim_payments.helcim_client import HelcimError
 from helcim_payments.helcim_payments.doctype.helcim_settings.helcim_settings import get_settings_for_gateway
 from helcim_payments.verify import (
+	paying_transaction,
 	split_event_message,
 	transaction_problem,
 	verify_response_hash,
@@ -40,19 +41,45 @@ def amount_due(pr) -> float:
 	return flt(pr.grand_total, 2)
 
 
+def invoice_fields(client, pr, amount: float) -> dict:
+	"""Tie the checkout to a Helcim invoice numbered after the Payment Request.
+
+	Helcim's top-level ``invoiceNumber`` only links an invoice that already exists in Helcim; ``invoiceRequest``
+	creates one on a successful payment, and its line items must add up to the amount
+	(devdocs.helcim.com/docs/managing-customers-and-invoices-through-helcimpayjs).
+	"""
+	if client.invoice_exists(pr.name):
+		return {"invoiceNumber": pr.name}
+	description = f"Payment Request {pr.name}"
+	if pr.reference_doctype and pr.reference_name:
+		description = f"{pr.reference_doctype} {pr.reference_name}"
+	return {
+		"invoiceRequest": {
+			"invoiceNumber": pr.name,
+			"lineItems": [{"description": description, "quantity": 1, "price": amount, "total": amount}],
+		}
+	}
+
+
 # Guest checkout: payers have no site account. Only a submitted, unpaid Payment Request can start one.
 @frappe.whitelist(allow_guest=True, methods=["POST"])  # nosemgrep
 def initialize(payment_request: str) -> dict:
 	pr = payable_request(payment_request)
 	settings = get_settings_for_gateway(pr.payment_gateway)
 	settings.validate_transaction_currency(pr.currency)
+	amount = amount_due(pr)
+	client = settings.client()
 	try:
-		resp = settings.client().initialize_checkout(
+		# A payment Helcim approved but this site never recorded (closed tab, no webhook) must not be charged twice.
+		paid = paying_transaction(client.find_card_transactions(pr.name), pr.name, amount, pr.currency)
+		if paid:
+			return complete_payment(pr.name, paid.get("transactionId"))
+		resp = client.initialize_checkout(
 			paymentType="purchase",
-			amount=amount_due(pr),
+			amount=amount,
 			currency=pr.currency,
-			invoiceNumber=pr.name,
 			paymentMethod="cc",  # bank (ACH) payments settle later and need their own confirmation path
+			**invoice_fields(client, pr, amount),
 		)
 	except HelcimError:
 		frappe.log_error(title="Helcim checkout could not start")
@@ -67,20 +94,23 @@ def initialize(payment_request: str) -> dict:
 
 # Guest checkout: the browser reports Helcim's result; it is verified before anything is recorded.
 @frappe.whitelist(allow_guest=True, methods=["POST"])  # nosemgrep
-def confirm(checkout_token: str, event_message: str) -> dict:
-	entry = frappe.cache.get_value(_cache_key(checkout_token))
-	if not entry:
-		frappe.throw(_("This checkout has expired. Please start the payment again."))
+def confirm(payment_request: str, checkout_token: str, event_message: str) -> dict:
 	try:
 		data, received_hash = split_event_message(event_message)
 	except ValueError:
 		frappe.throw(_("The payment result could not be read."))
-	if not verify_response_hash(data, entry["secret"], received_hash):
-		frappe.log_error(
-			title="Helcim result failed hash check", message=f"Payment Request {entry['payment_request']}"
-		)
-		frappe.throw(_("The payment result could not be verified."))
-	result = complete_payment(entry["payment_request"], data.get("transactionId"))
+	entry = frappe.cache.get_value(_cache_key(checkout_token))
+	if entry:
+		if entry["payment_request"] != payment_request or not verify_response_hash(
+			data, entry["secret"], received_hash
+		):
+			frappe.log_error(
+				title="Helcim result failed hash check", message=f"Payment Request {payment_request}"
+			)
+			frappe.throw(_("The payment result could not be verified."))
+	# Without the cached secret (cache cleared or expired) the hash cannot be checked, but nothing is recorded on the
+	# browser's word either way: complete_payment fetches the transaction from Helcim and checks it in full.
+	result = complete_payment(payment_request, data.get("transactionId"))
 	frappe.cache.delete_value(_cache_key(checkout_token))
 	return result
 
