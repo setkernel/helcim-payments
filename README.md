@@ -50,9 +50,10 @@ Each attempt is logged as an Integration Request (service "Helcim").
    and paste the API token. Saving checks the token with
    Helcim and creates the payment gateway **Helcim-&lt;Account Name&gt;**.
 4. Webhook (recommended): in Helcim, open **All Tools > Integrations > Webhooks**, paste the **Webhook Deliver URL**
-   shown in Helcim Settings (`https://<site>/payment-events?account=<Account Name>`), select **Card Transaction**,
+   shown in Helcim Settings (`https://<site>/api/method/card_payment_events?account=<Account Name>`), select **Card Transaction**,
    and copy the verifier token into Helcim Settings. Helcim requires HTTPS and refuses any webhook URL containing
-   "Helcim", which is why the path is neutral.
+   "Helcim", so the app gives its webhook method that neutral name through Frappe's `override_whitelisted_methods`
+   hook.
 5. Create a **Payment Gateway Account** for the new gateway (CAD or USD), and use it on Payment Requests.
 6. Optional, under **Payment Window**: offer Google Pay, set a brand colour, upload a logo.
 

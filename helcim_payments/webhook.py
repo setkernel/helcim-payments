@@ -1,44 +1,35 @@
 # Copyright (c) 2026, SetKernel Digital Inc. and contributors
 # License: MIT. See LICENSE
-"""Helcim webhook receiver at /payment-events?account=<Helcim Settings name>.
+"""Helcim webhook receiver at /api/method/card_payment_events?account=<Helcim Settings name>.
 
-Helcim refuses webhook URLs that contain "Helcim" (devdocs.helcim.com/docs/webhooks), which rules out
-/api/method/helcim_payments..., so the endpoint is a page renderer (Frappe's page_renderer hook) on a neutral path.
-Frappe commits after POST requests; a failure returns 5xx and Helcim retries for up to 10 hours.
+Helcim refuses webhook URLs that contain "Helcim" (devdocs.helcim.com/docs/webhooks), so the dotted path
+/api/method/helcim_payments.webhook.receive cannot be used. hooks.py maps the neutral name card_payment_events to this
+function through Frappe's override_whitelisted_methods hook; the request takes Frappe's normal API path (v1 and v2).
+A failure returns a non-2xx status and Helcim retries for up to 10 hours.
 """
 
 import json
 
 import frappe
-from frappe.website.page_renderers.base_renderer import BaseRenderer
-from werkzeug.wrappers import Response
 
 from helcim_payments.verify import is_approved, verify_webhook
 
-WEBHOOK_ROUTE = "payment-events"
+WEBHOOK_METHOD = "card_payment_events"
 
 
-class WebhookRenderer(BaseRenderer):
-	def can_render(self):
-		return self.path == WEBHOOK_ROUTE
-
-	def render(self):
-		if frappe.request.method != "POST":
-			return Response(status=405)
-		try:
-			result = handle(frappe.request.args.get("account"))
-		except frappe.PermissionError:
-			return Response(status=401)
-		return Response(json.dumps(result), status=200, mimetype="application/json")
-
-
-def handle(account: str | None) -> dict:
+# Called by Helcim's servers, which have no session; the signature below is the authentication.
+@frappe.whitelist(allow_guest=True, methods=["POST"])  # nosemgrep
+def receive(**kwargs) -> dict:
 	from helcim_payments.api import complete_payment
 
+	# For a JSON body Frappe passes only the body's keys as arguments (app.make_form_dict), so the account named in
+	# the webhook URL's query string is read from the request itself.
+	account = frappe.request.args.get("account")
 	if not account or not frappe.db.exists("Helcim Settings", account):
 		raise frappe.PermissionError
 	settings = frappe.get_doc("Helcim Settings", account)
 	headers = frappe.request.headers
+	# The signature covers the exact body Helcim sent, not the parsed arguments.
 	body = frappe.request.get_data(as_text=True)
 	if not verify_webhook(
 		settings.get_password("webhook_verifier_token", raise_exception=False),

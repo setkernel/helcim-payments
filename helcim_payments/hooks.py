@@ -10,8 +10,9 @@ app_license = "mit"
 # Payment Request comes from ERPNext; the Payment Gateway framework from Frappe's payments app.
 required_apps = ["frappe/erpnext", "frappe/payments"]
 
-# Webhook receiver on /payment-events: Helcim refuses webhook URLs containing "Helcim".
-page_renderer = ["helcim_payments.webhook.WebhookRenderer"]
+# Webhook receiver at /api/method/card_payment_events: Helcim refuses webhook URLs containing "Helcim", so the
+# dotted path of helcim_payments.webhook.receive gets a neutral name.
+override_whitelisted_methods = {"card_payment_events": "helcim_payments.webhook.receive"}
 
 # "Refund to card via Helcim" on submitted Credit Notes.
 doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}

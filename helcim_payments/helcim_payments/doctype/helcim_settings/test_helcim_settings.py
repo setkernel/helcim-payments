@@ -34,14 +34,15 @@ class TestHelcimSettings(IntegrationTestCase):
 			self.settings.validate_transaction_currency("EUR")
 
 	def test_webhook_url_is_served_and_avoids_helcim(self):
-		from frappe.website.path_resolver import PathResolver
+		from frappe.handler import is_whitelisted
 
-		from helcim_payments.webhook import WebhookRenderer
+		from helcim_payments.webhook import receive
 
 		self.assertNotIn("helcim", self.settings.webhook_url.lower())
-		self.assertIn("/payment-events?account=CI", self.settings.webhook_url)
-		_endpoint, renderer = PathResolver("payment-events").resolve()
-		self.assertIsInstance(renderer, WebhookRenderer)
+		self.assertIn("/api/method/card_payment_events?account=CI", self.settings.webhook_url)
+		target = frappe.override_whitelisted_method("card_payment_events")
+		self.assertEqual(frappe.get_attr(target), receive)
+		is_whitelisted(receive)  # raises if guests could not reach it
 
 	def test_account_name_with_helcim_is_refused(self):
 		with self.assertRaises(frappe.ValidationError):

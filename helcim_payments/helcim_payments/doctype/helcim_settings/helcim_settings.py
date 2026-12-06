@@ -11,6 +11,7 @@ from frappe.utils import call_hook_method, get_url
 from payments.utils import create_payment_gateway
 
 from helcim_payments.helcim_client import HelcimClient, HelcimError
+from helcim_payments.webhook import WEBHOOK_METHOD
 
 GATEWAY_PREFIX = "Helcim-"
 LOGO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
@@ -23,7 +24,7 @@ class HelcimSettings(Document):
 	@property
 	def webhook_url(self):
 		query = urlencode({"account": self.gateway_name}) if self.gateway_name else ""
-		return get_url(f"/payment-events?{query}")
+		return get_url(f"/api/method/{WEBHOOK_METHOD}?{query}")
 
 	def validate(self):
 		if "helcim" in (self.gateway_name or "").lower():
