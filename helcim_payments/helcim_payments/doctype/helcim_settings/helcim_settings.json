@@ -35,7 +35,7 @@
    "fieldtype": "Password",
    "label": "API Token",
    "reqd": 1,
-   "description": "Helcim > All Tools > Integrations > API Access Configurations. Transaction Processing: Positive Transaction; General and Settings: No access."
+   "description": "Helcim > All Tools > Integrations > API Access Configurations. Transaction Processing: Admin to refund from ERPNext (otherwise Positive Transaction); General: Read; Settings: Read & Write only to upload a logo."
   },
   {
    "fieldname": "column_break_main",
@@ -95,7 +95,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 18:00:00.000000",
+ "modified": "2026-12-06 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Helcim Payments",
  "name": "Helcim Settings",

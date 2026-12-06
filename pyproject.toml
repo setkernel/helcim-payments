@@ -3,13 +3,26 @@ name = "helcim_payments"
 authors = [
     { name = "SetKernel Digital Inc.", email = "hello@setkernel.com"}
 ]
-description = "Helcim payments for Frappe and ERPNext: card and bank payments on Payment Requests, verified server-side"
+description = "Helcim payment gateway for ERPNext and Frappe: card payments on Payment Requests and refunds from Credit Notes"
+keywords = ["helcim", "erpnext", "frappe", "payment gateway", "credit card payments", "refunds", "canada", "helcimpay"]
+classifiers = [
+    "Framework :: Frappe",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Office/Business :: Financial :: Accounting",
+]
 requires-python = ">=3.14"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
     # "frappe~=16.0.0" # Installed and managed by bench.
 ]
+
+[project.urls]
+Homepage = "https://github.com/setkernel/helcim-payments"
+Documentation = "https://github.com/setkernel/helcim-payments#readme"
+Issues = "https://github.com/setkernel/helcim-payments/issues"
+Security = "https://github.com/setkernel/helcim-payments/security/policy"
 
 [build-system]
 requires = ["flit_core >=3.4,<4"]
