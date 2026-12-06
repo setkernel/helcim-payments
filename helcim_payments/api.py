@@ -119,12 +119,14 @@ def complete_payment(payment_request: str, transaction_id) -> dict:
 	)
 	if problem:
 		log.db_set({"status": "Failed", "error": problem}, update_modified=False)
-		frappe.db.commit()  # nosemgrep: keep the failed attempt even though the request below raises
+		# Keep the failed attempt in the log even though the request below raises.
+		frappe.db.commit()  # nosemgrep
 		frappe.throw(_("The payment could not be matched to this request."))
 
 	log.db_set("status", "Completed", update_modified=False)
 	redirect = pr.run_method("on_payment_authorized", "Completed")
-	frappe.db.commit()  # nosemgrep: guest endpoint; the payment must be recorded before the response
+	# Guest endpoint: the payment must be recorded before the response goes back.
+	frappe.db.commit()  # nosemgrep
 	if redirect:
 		success["redirect_to"] = redirect
 	return success

@@ -39,7 +39,7 @@ class HelcimSettings(Document):
 		try:
 			self.client().connection_test()
 		except (HelcimError, OSError) as e:
-			frappe.throw(_("Helcim rejected the API token: {0}").format(e))
+			frappe.throw(_("Helcim rejected the API token: {0}").format(str(e)))
 
 	def validate_transaction_currency(self, currency):
 		if currency not in self.supported_currencies:
